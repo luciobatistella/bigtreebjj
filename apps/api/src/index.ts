@@ -1323,6 +1323,15 @@ app.get('/research-tasks', requireAdmin, (_req, res) => {
   res.json(getGeneratedResearchTasks());
 });
 
-app.listen(port, () => {
-  console.log(`API listening on http://localhost:${port}`);
-});
+// On Hostinger loopback TCP is refused, so the startup script asks the API to
+// listen on a Unix socket instead and routes internal fetches to it.
+const socketPath = process.env.API_SOCKET_PATH;
+if (socketPath) {
+  app.listen(socketPath, () => {
+    console.log(`API listening on unix socket ${socketPath}`);
+  });
+} else {
+  app.listen(port, () => {
+    console.log(`API listening on http://localhost:${port}`);
+  });
+}

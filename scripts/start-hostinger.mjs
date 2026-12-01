@@ -1,7 +1,9 @@
 import { spawn } from "node:child_process";
-import { chmod, readdir, realpath, stat } from "node:fs/promises";
-import { createServer } from "node:http";
+import { chmod, readdir, realpath, rm, stat } from "node:fs/promises";
+import { createServer, request as httpRequest } from "node:http";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { Readable } from "node:stream";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
 import path from "node:path";
@@ -41,6 +43,62 @@ const runtimeEnvironment = {
 };
 
 const hasDatabase = Boolean(process.env.DATABASE_URL);
+
+// Hostinger's shared hosts refuse TCP connections to 127.0.0.1, so in the managed
+// runtime the API listens on a Unix socket. Server-side fetches to
+// API_INTERNAL_URL are routed to that socket; every other fetch is untouched.
+const apiSocketPath = managedRuntime
+  ? path.join(tmpdir(), `bigtreebjj-api-${process.pid}.sock`)
+  : null;
+
+function routeInternalApiOverSocket(socketPath) {
+  const internalOrigin = new URL(internalApiUrl).origin;
+  const originalFetch = globalThis.fetch;
+
+  globalThis.fetch = async function fetchThroughApiSocket(input, init) {
+    const request = new Request(input, init);
+    const url = new URL(request.url);
+    if (url.origin !== internalOrigin) return originalFetch(input, init);
+
+    const body =
+      request.body && request.method !== "GET" && request.method !== "HEAD"
+        ? Buffer.from(await request.arrayBuffer())
+        : undefined;
+    const headers = Object.fromEntries(request.headers);
+    headers.host = url.host;
+    if (body) headers["content-length"] = String(body.length);
+
+    return new Promise((resolve, reject) => {
+      const outgoing = httpRequest(
+        { socketPath, path: `${url.pathname}${url.search}`, method: request.method, headers },
+        (incoming) => {
+          const responseHeaders = new Headers();
+          for (const [name, value] of Object.entries(incoming.headers)) {
+            if (Array.isArray(value)) value.forEach((item) => responseHeaders.append(name, item));
+            else if (value !== undefined) responseHeaders.set(name, value);
+          }
+          const status = incoming.statusCode ?? 502;
+          const hasBody = request.method !== "HEAD" && ![101, 204, 205, 304].includes(status);
+          if (!hasBody) incoming.resume();
+          resolve(
+            new Response(hasBody ? Readable.toWeb(incoming) : null, {
+              status,
+              statusText: incoming.statusMessage,
+              headers: responseHeaders
+            })
+          );
+        }
+      );
+      outgoing.once("error", reject);
+      request.signal.addEventListener(
+        "abort",
+        () => outgoing.destroy(request.signal.reason),
+        { once: true }
+      );
+      outgoing.end(body);
+    });
+  };
+}
 
 async function ensurePrismaEnginesExecutable() {
   if (process.platform === "win32") return;
@@ -118,10 +176,15 @@ Object.assign(process.env, runtimeEnvironment);
 
 const apiEnvironment = { ...runtimeEnvironment };
 // Hostinger injects its public-listener hook through NODE_OPTIONS. The API runs
-// in an isolated worker thread without that preload, binds a real loopback TCP
-// port, and is guaranteed to stop with the parent process.
+// in an isolated worker thread without that preload, listens on a Unix socket in
+// the managed runtime (a TCP port elsewhere), and stops with the parent process.
 delete apiEnvironment.NODE_OPTIONS;
 delete apiEnvironment.BIGTREE_PASSENGER;
+if (apiSocketPath) {
+  apiEnvironment.API_SOCKET_PATH = apiSocketPath;
+  await rm(apiSocketPath, { force: true });
+  routeInternalApiOverSocket(apiSocketPath);
+}
 
 let api;
 let nextApp;
