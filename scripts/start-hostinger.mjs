@@ -10,15 +10,10 @@ const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "
 const apiRoot = path.join(projectRoot, "apps", "api");
 const webRoot = path.join(projectRoot, "apps", "web");
 const apiEntry = path.join(apiRoot, "dist", "index.js");
-const prismaEntry = path.join(
-  projectRoot,
-  "packages",
-  "database",
-  "node_modules",
-  "prisma",
-  "build",
-  "index.js"
-);
+// Resolved through Node so it works with pnpm's isolated and hoisted layouts.
+const prismaEntry = createRequire(
+  path.join(projectRoot, "packages", "database", "package.json")
+).resolve("prisma/build/index.js");
 const prismaSchema = path.join(projectRoot, "packages", "database", "prisma", "schema.prisma");
 
 function validPort(value, fallback) {

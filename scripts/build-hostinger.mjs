@@ -1,10 +1,17 @@
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
 import path from "node:path";
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const apiRoot = path.join(projectRoot, "apps", "api");
 const webRoot = path.join(projectRoot, "apps", "web");
+
+// Resolve package files through Node instead of fixed node_modules paths, so the
+// build works with both pnpm's isolated (symlinked) and hoisted layouts.
+function resolveFrom(packageRoot, request) {
+  return createRequire(path.join(packageRoot, "package.json")).resolve(request);
+}
 
 const tasks = [
   {
@@ -16,15 +23,7 @@ const tasks = [
   {
     label: "Prisma Client",
     cwd: projectRoot,
-    entry: path.join(
-      projectRoot,
-      "packages",
-      "database",
-      "node_modules",
-      "prisma",
-      "build",
-      "index.js"
-    ),
+    entry: resolveFrom(path.join(projectRoot, "packages", "database"), "prisma/build/index.js"),
     args: [
       "generate",
       "--schema",
@@ -34,13 +33,13 @@ const tasks = [
   {
     label: "API",
     cwd: apiRoot,
-    entry: path.join(apiRoot, "node_modules", "typescript", "bin", "tsc"),
+    entry: resolveFrom(apiRoot, "typescript/bin/tsc"),
     args: ["-p", path.join(apiRoot, "tsconfig.json")]
   },
   {
     label: "Web",
     cwd: webRoot,
-    entry: path.join(webRoot, "node_modules", "next", "dist", "bin", "next"),
+    entry: resolveFrom(webRoot, "next/dist/bin/next"),
     args: ["build"]
   }
 ];

@@ -8,3 +8,7 @@ allowBuilds:
   '@scarf/scarf': false
   esbuild: false
   prisma: true
+
+# Hostinger runs Node with symlinks preserved, which breaks pnpm's symlinked
+# node_modules (Next.js cannot find styled-jsx). Install a flat tree instead.
+nodeLinker: hoisted
