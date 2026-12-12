@@ -4,7 +4,10 @@ import { createHash, randomUUID } from 'crypto';
 import { fileURLToPath } from 'url';
 
 const moduleDir = path.dirname(fileURLToPath(import.meta.url));
-const uploadRoot = path.resolve(moduleDir, '../../../data/uploads');
+// In production UPLOAD_ROOT points outside the deploy folder, which Hostinger replaces on every deploy.
+const uploadRoot = process.env.UPLOAD_ROOT
+  ? path.resolve(process.env.UPLOAD_ROOT)
+  : path.resolve(moduleDir, '../../../data/uploads');
 const communityCertificateRoot = path.join(uploadRoot, 'community-certificates');
 
 const certificateExtensions: Record<string, string> = {

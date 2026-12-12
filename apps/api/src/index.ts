@@ -69,7 +69,8 @@ import {
   listLineageSubmissions
 } from './communitySubmissionService.js';
 import { publicTreeMembershipWhere } from './publicLineage.js';
-import { AdminAuthError, verifySupabaseAdminToken } from './supabaseAuth.js';
+import { findPersonByName, getDbClient } from './db.js';
+import { AdminAuthError, verifyAdminToken } from './adminAuth.js';
 
 dotenv.config({ path: '../../.env' });
 
@@ -85,7 +86,6 @@ const certificateUpload = multer({
     else callback(new Error('Formato de certificado não permitido.'));
   }
 });
-let prisma: any = null;
 const submissionAttempts = new Map<string, number[]>();
 const publicReadAttempts = new Map<string, number[]>();
 
@@ -100,17 +100,7 @@ function isBjjHeroesUrl(value?: string | null) {
 }
 
 async function getDb() {
-  if (process.env.VITEST) return null;
-  if (prisma) return prisma;
-  try {
-    const module = await import('@prisma/client');
-    prisma = new module.PrismaClient();
-    await prisma.$connect();
-    return prisma;
-  } catch {
-    prisma = null;
-    return null;
-  }
+  return getDbClient();
 }
 
 function slugify(value: string) {
@@ -186,7 +176,7 @@ const protectPublicData: express.RequestHandler = (_req, res, next) => {
 const requireAdmin: express.RequestHandler = async (req, res, next) => {
   try {
     const token = req.headers.authorization?.replace(/^Bearer\s+/i, '');
-    res.locals.adminUser = await verifySupabaseAdminToken(token);
+    res.locals.adminUser = verifyAdminToken(token);
     res.setHeader('Cache-Control', 'private, no-store');
     next();
   } catch (error) {
@@ -361,7 +351,7 @@ app.post('/admin/imports/curated/demian-maia', requireAdmin, async (_req, res) =
 
 app.post('/auth/login', (_req, res) => {
   res.status(410).json({
-    error: 'O login administrativo agora é realizado diretamente pelo Supabase Auth.'
+    error: 'O login administrativo é feito em /admin/login.'
   });
 });
 
@@ -387,15 +377,18 @@ app.get(
   if (!db) return res.status(503).json({ error: 'Database is not available' });
   const query = String(req.query.q ?? '').trim().slice(0, 80);
   if (query.length < 2) return res.json([]);
-  const teachers = await db.person.findMany({
-    where: {
-      fullName: { contains: query, mode: 'insensitive' },
-      ...publicTreeMembershipWhere()
-    },
+  // SQLite LIKE only folds ASCII case, so match in JS with accents and case folded.
+  const fold = (value: string) =>
+    value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('und');
+  const wanted = fold(query);
+  const members = await db.person.findMany({
+    where: publicTreeMembershipWhere(),
     orderBy: { fullName: 'asc' },
-    take: 12,
     select: { id: true, fullName: true, team: true, city: true, country: true }
   });
+  const teachers = members
+    .filter((person: { fullName: string }) => fold(person.fullName).includes(wanted))
+    .slice(0, 12);
   return res.json(teachers);
   }
 );
@@ -517,7 +510,7 @@ app.get('/explore/tree', async (req, res) => {
     ? await db.person.findMany({ where: { id: personId }, take: 1 })
     : await db.person.findMany({
       where: requestedName
-        ? { fullName: { contains: requestedName, mode: 'insensitive' } }
+        ? { fullName: { contains: requestedName } }
         : {},
       orderBy: { fullName: 'asc' },
       take: requestedName ? 300 : 5000
@@ -526,7 +519,7 @@ app.get('/explore/tree', async (req, res) => {
     ? await db.externalSourceProfile.findMany({ where: { id: externalProfileId }, take: 1 })
     : await db.externalSourceProfile.findMany({
       where: requestedName
-        ? { externalName: { contains: requestedName, mode: 'insensitive' } }
+        ? { externalName: { contains: requestedName } }
         : {},
       orderBy: { externalName: 'asc' },
       take: requestedName ? 300 : 5000
@@ -749,9 +742,7 @@ app.post('/external-profiles/:id/approve-person', requireAdmin, async (req, res)
     return;
   }
 
-  const existing = await db.person.findFirst({
-    where: { fullName: { equals: profile.externalName, mode: 'insensitive' } }
-  });
+  const existing = await findPersonByName(db, profile.externalName);
   const nicknames = profile.nickname ? [profile.nickname] : [];
   const person = existing
     ? await db.person.update({

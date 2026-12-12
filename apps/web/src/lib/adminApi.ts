@@ -1,7 +1,5 @@
 'use client';
 
-import { createSupabaseBrowserClient } from './supabase/browser';
-
 const adminApiProxy = '/api/admin/backend';
 
 export class AdminSessionError extends Error {
@@ -16,35 +14,18 @@ export function goToAdminLogin(nextPath?: string) {
   window.location.href = `/admin/login?next=${encodeURIComponent(next)}`;
 }
 
-export async function adminApiFetch(
-  path: string,
-  init: RequestInit = {},
-  allowRefresh = true
-): Promise<Response> {
-  const supabase = createSupabaseBrowserClient();
-  let {
-    data: { session }
-  } = await supabase.auth.getSession();
-  if (!session && allowRefresh) {
-    const refreshed = await supabase.auth.refreshSession();
-    session = refreshed.data.session;
-  }
-  if (!session?.access_token) throw new AdminSessionError();
-
+/** Calls the editorial API through the same-origin proxy; the session cookie travels automatically. */
+export async function adminApiFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
-  headers.set('Authorization', `Bearer ${session.access_token}`);
   if (init.body && !(init.body instanceof FormData) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
   const response = await fetch(`${adminApiProxy}${path}`, {
     ...init,
     headers,
+    credentials: 'same-origin',
     cache: init.cache ?? 'no-store'
   });
-  if (response.status === 401 && allowRefresh) {
-    const refreshed = await supabase.auth.refreshSession();
-    if (refreshed.data.session) return adminApiFetch(path, init, false);
-  }
   if (response.status === 401 || response.status === 403) {
     throw new AdminSessionError(
       response.status === 403

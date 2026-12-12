@@ -6,6 +6,7 @@ import {
   type CommunityCertificateFile
 } from './storage.js';
 import { resolvePublicTreePeople } from './publicLineage.js';
+import { findPersonByName } from './db.js';
 
 const optionalShortText = z.string().trim().max(160).optional().or(z.literal(''));
 const optionalLongText = z.string().trim().max(2500).optional().or(z.literal(''));
@@ -206,9 +207,7 @@ async function resolveTeacher(db: any, teacherPersonId?: string | null, teacherN
     if (byId) return byId;
   }
   if (!teacherName) return null;
-  return db.person.findFirst({
-    where: { fullName: { equals: teacherName.trim(), mode: 'insensitive' } }
-  });
+  return findPersonByName(db, teacherName);
 }
 
 async function resolveSelectedTeachers(db: any, input: LineageSubmissionInput) {
@@ -436,9 +435,7 @@ export async function decideLineageSubmission(
 
     let person = input.personId
       ? await transaction.person.findUnique({ where: { id: input.personId } })
-      : await transaction.person.findFirst({
-          where: { fullName: { equals: submission.fullName, mode: 'insensitive' } }
-        });
+      : await findPersonByName(transaction, submission.fullName);
     if (!person) {
       person = await transaction.person.create({
         data: {

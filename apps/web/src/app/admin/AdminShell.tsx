@@ -3,7 +3,6 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { createSupabaseBrowserClient } from '../../lib/supabase/browser';
 
 type IconName = 'overview' | 'review' | 'imports' | 'duplicates' | 'site' | 'logout';
 
@@ -50,7 +49,6 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
   const logout = async () => {
     try {
-      await createSupabaseBrowserClient().auth.signOut();
       await fetch('/api/admin/session', { method: 'DELETE' });
     } finally {
       router.replace('/admin/login');

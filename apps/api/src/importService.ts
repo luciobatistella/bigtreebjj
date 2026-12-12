@@ -4,8 +4,8 @@ import * as path from 'path';
 import { spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';
 import { listPublicLineageGraph } from './domain.js';
+import { findPersonByName, getDbClient } from './db.js';
 
-let prisma: any = null;
 const importJobs: Array<Record<string, unknown>> = [];
 const importRowsByJob = new Map<string, Array<Record<string, unknown>>>();
 const duplicateCandidatesByImport = new Map<string, Array<Record<string, unknown>>>();
@@ -27,28 +27,8 @@ function getImportJobStore() {
   return importJobs as Array<Record<string, unknown>>;
 }
 
-async function connectPrisma() {
-  if (process.env.VITEST) {
-    return false;
-  }
-  if (prisma) {
-    return true;
-  }
-
-  try {
-    const module = await import('@prisma/client');
-    prisma = new module.PrismaClient();
-    await prisma.$connect();
-    return true;
-  } catch {
-    prisma = null;
-    return false;
-  }
-}
-
 async function getPrismaClient() {
-  const connected = await connectPrisma();
-  return connected ? prisma : null;
+  return getDbClient();
 }
 
 function parseJsonObject(value: unknown, fallback: Record<string, unknown> = {}) {
@@ -363,7 +343,7 @@ async function findOrCreateImportedPerson(db: any, input: { id?: string | null; 
       }
     });
   }
-  const existing = await db.person.findFirst({ where: { fullName: { equals: input.name, mode: 'insensitive' } } });
+  const existing = await findPersonByName(db, input.name);
   if (existing) return existing;
   return db.person.create({ data: { fullName: input.name, country: input.country || undefined, city: input.city || undefined, nicknames } });
 }

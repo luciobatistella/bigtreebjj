@@ -1,5 +1,6 @@
 import { findFallbackImportRowByCreatedEntityId, listFallbackImportRowsByCategory, parseImportJsonObject } from './importService.js';
 import { publishLineageRelationship, reclassifyRelationship } from './domain.js';
+import { getDbClient } from './db.js';
 
 export interface ReviewDecision {
   id: string;
@@ -15,24 +16,8 @@ export interface ReviewDecision {
 const decisions: ReviewDecision[] = [];
 const fallbackClaimStatus = new Map<string, Record<string, unknown>>();
 
-let prisma: any = null;
-
 async function getPrismaClient() {
-  if (process.env.VITEST) {
-    return null;
-  }
-  if (prisma) {
-    return prisma;
-  }
-  try {
-    const module = await import('@prisma/client');
-    prisma = new module.PrismaClient();
-    await prisma.$connect();
-    return prisma;
-  } catch {
-    prisma = null;
-    return null;
-  }
+  return getDbClient();
 }
 
 export function createReviewDecision(input: { claimId: string; action: ReviewDecision['action']; notes: string }) {

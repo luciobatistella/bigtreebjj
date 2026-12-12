@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { createSupabaseBrowserClient } from "../../../lib/supabase/browser";
 
 export default function AdminLoginPage() {
   const router = useRouter();
@@ -15,9 +14,7 @@ export default function AdminLoginPage() {
   useEffect(() => {
     const reason = new URL(window.location.href).searchParams.get("error");
     if (reason === "configuration") {
-      setMessage("O Supabase Auth ainda não foi configurado neste ambiente.");
-    } else if (reason === "forbidden") {
-      setMessage("A conta autenticada não possui acesso editorial.");
+      setMessage("O login editorial ainda não foi configurado neste servidor.");
     }
   }, []);
 
@@ -26,19 +23,16 @@ export default function AdminLoginPage() {
     setState("loading");
     setMessage("");
 
-    const supabase = createSupabaseBrowserClient();
     try {
-      const { error } = await supabase.auth.signInWithPassword({ email, password });
-      if (error) throw new Error("E-mail ou senha inválidos.");
-
-      const permission = await fetch("/api/admin/session", { cache: "no-store" });
-      if (!permission.ok) {
-        await supabase.auth.signOut();
-        throw new Error(
-          permission.status === 403
-            ? "Este usuário não possui permissão editorial."
-            : "Não foi possível validar sua sessão."
-        );
+      const response = await fetch("/api/admin/session", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password }),
+        cache: "no-store"
+      });
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.error ?? "Não foi possível entrar.");
       }
 
       const requestedNext =
@@ -102,7 +96,7 @@ export default function AdminLoginPage() {
         </button>
       </form>
       <p className="admin-login-note">
-        Sessão gerenciada pelo Supabase Auth. Nenhuma credencial é armazenada neste navegador.
+        Sessão protegida por cookie seguro. Nenhuma senha é armazenada neste navegador.
       </p>
     </main>
   );

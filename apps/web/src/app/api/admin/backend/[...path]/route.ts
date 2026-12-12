@@ -1,8 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import {
-  createSupabaseServerClient,
-  isAdminUser
-} from "../../../../../lib/supabase/server";
+import { ADMIN_COOKIE, verifyAdminSession } from "../../../../../lib/adminSession";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -12,23 +9,9 @@ async function proxyAdminRequest(
   { params }: { params: { path: string[] } }
 ) {
   try {
-    const supabase = createSupabaseServerClient();
-    const {
-      data: { user },
-      error: userError
-    } = await supabase.auth.getUser();
-    if (userError || !user) {
-      return NextResponse.json({ error: "Sessão editorial ausente." }, { status: 401 });
-    }
-    if (!isAdminUser(user)) {
-      return NextResponse.json({ error: "Acesso editorial não autorizado." }, { status: 403 });
-    }
-
-    const {
-      data: { session }
-    } = await supabase.auth.getSession();
-    if (!session?.access_token) {
-      return NextResponse.json({ error: "Sessão editorial expirada." }, { status: 401 });
+    const token = request.cookies.get(ADMIN_COOKIE)?.value;
+    if (!(await verifyAdminSession(token))) {
+      return NextResponse.json({ error: "Sessão editorial ausente ou expirada." }, { status: 401 });
     }
 
     const internalApiUrl =
@@ -48,7 +31,7 @@ async function proxyAdminRequest(
     const accept = request.headers.get("accept");
     if (contentType) headers.set("Content-Type", contentType);
     if (accept) headers.set("Accept", accept);
-    headers.set("Authorization", `Bearer ${session.access_token}`);
+    headers.set("Authorization", `Bearer ${token}`);
 
     const hasBody = !["GET", "HEAD"].includes(request.method);
     const upstream = await fetch(upstreamUrl, {
