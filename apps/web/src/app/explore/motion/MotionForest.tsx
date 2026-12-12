@@ -32,8 +32,22 @@ type ForestNode = {
   evidence?: string;
   relationLabel?: string;
   profileHref?: string;
+  registry?: RegistryEntry;
   connections?: ForestConnection[];
   children?: ForestNode[];
+};
+
+// Federation registry entry (rank + academy). Shown as context, never as a lineage link.
+type RegistryEntry = { source: string; belt: string; academy: string; url: string; category: string };
+
+type RegistryHit = {
+  id: string;
+  name: string;
+  academy: string;
+  source: string;
+  url: string;
+  category: string;
+  network: { id: string; name: string } | null;
 };
 
 type ForestConnection = {
@@ -56,6 +70,7 @@ type TreeNodeM = {
   evidence: string;
   relationLabel: string;
   profileHref: string;
+  registry: RegistryEntry | null;
   connections: ForestConnection[];
   children: TreeNodeM[] | null;
   _children: TreeNodeM[] | null;
@@ -321,6 +336,7 @@ export default function MotionForest({
           evidence: src.evidence ?? "",
           relationLabel: src.relationLabel ?? "",
           profileHref: src.profileHref ?? "",
+          registry: src.registry ?? null,
           connections: src.connections ?? [],
           children: null,
           _children: null,
@@ -909,6 +925,15 @@ export default function MotionForest({
           ${n.nickname ? `<p class="mt-d-nick">"${escapeHtml(n.nickname)}"</p>` : ""}
           ${n.team ? `<p class="mt-d-team">${escapeHtml(n.team)}</p>` : ""}
           <span class="mt-d-status ${pc}">${pt}</span>
+          ${
+            n.registry
+              ? `<a class="mt-registry" href="${escapeHtml(n.registry.url)}" target="_blank" rel="noopener noreferrer">
+                   <span>${escapeHtml(copy.registryBlackBelt(n.registry.source.toUpperCase()))}</span>
+                   <small>${escapeHtml(n.registry.academy || copy.registryNoAcademy)}</small>
+                   <i aria-hidden="true">↗</i>
+                 </a>`
+              : ""
+          }
           ${
             branchSize
               ? `<button type="button" class="mt-branch-action ${branchIsOpen ? "mt-open" : ""}">
@@ -1899,8 +1924,42 @@ export default function MotionForest({
         })(s);
       });
       let activeSearchIndex = -1;
+      // Federation registry athletes not yet in the tree: appended under the tree results so
+      // people can find themselves and complete their lineage. Debounced; stale replies are dropped.
+      let registryTimer: number | undefined;
+      let registryRequest = 0;
+      const lookUpRegistry = (q: string, treeHits: number) => {
+        window.clearTimeout(registryTimer);
+        const request = ++registryRequest;
+        if (q.length < 3) return;
+        registryTimer = window.setTimeout(async () => {
+          let hits: RegistryHit[] = [];
+          try {
+            const response = await fetch(`/api/registry/search?q=${encodeURIComponent(q)}`, { cache: "no-store" });
+            if (response.ok) hits = (await response.json()) as RegistryHit[];
+          } catch {
+            return;
+          }
+          if (request !== registryRequest || !Array.isArray(hits) || !hits.length) return;
+          if (!treeHits) searchRes.innerHTML = "";
+          searchRes.insertAdjacentHTML(
+            "beforeend",
+            `<div class="mt-search-section">${escapeHtml(copy.registrySection(hits[0].source.toUpperCase()))}</div>` +
+              hits
+                .map((hit) => {
+                  const join = `/join?name=${encodeURIComponent(hit.name)}&team=${encodeURIComponent(hit.academy)}`;
+                  const detail = [hit.academy, hit.network ? copy.registryNetwork(hit.network.name) : ""]
+                    .filter(Boolean)
+                    .join(" · ");
+                  return `<a class="mt-item mt-registry-item" data-registry="${escapeHtml(hit.id)}" href="${escapeHtml(join)}">${escapeHtml(hit.name)}<small>${escapeHtml(detail)}</small><em>${escapeHtml(copy.registryCta)}</em></a>`;
+                })
+                .join("")
+          );
+          searchRes.classList.add("mt-show");
+        }, 250);
+      };
       const refreshActiveSearchItem = () => {
-        const items = Array.from(searchRes.querySelectorAll<HTMLElement>(".mt-item[data-id]"));
+        const items = Array.from(searchRes.querySelectorAll<HTMLElement>(".mt-item[data-id], .mt-item[data-registry]"));
         items.forEach((item, index) => item.classList.toggle("mt-active", index === activeSearchIndex));
         items[activeSearchIndex]?.scrollIntoView({ block: "nearest" });
       };
@@ -1908,6 +1967,8 @@ export default function MotionForest({
         const q = searchIn.value.trim().toLowerCase();
         activeSearchIndex = -1;
         if (!q) {
+          window.clearTimeout(registryTimer);
+          registryRequest += 1;
           searchRes.classList.remove("mt-show");
           return;
         }
@@ -1921,6 +1982,7 @@ export default function MotionForest({
               .join("")
           : `<div class="mt-item">${copy.noResults}</div>`;
         searchRes.classList.add("mt-show");
+        lookUpRegistry(q, m.length);
         searchRes.querySelectorAll<HTMLDivElement>(".mt-item[data-id]").forEach((it) => {
           it.addEventListener("click", () => {
             const ti = Number(it.dataset.ti);
@@ -1955,7 +2017,7 @@ export default function MotionForest({
         });
       };
       const onSearchKeyDown = (event: KeyboardEvent) => {
-        const items = Array.from(searchRes.querySelectorAll<HTMLElement>(".mt-item[data-id]"));
+        const items = Array.from(searchRes.querySelectorAll<HTMLElement>(".mt-item[data-id], .mt-item[data-registry]"));
         if (event.key === "Escape") {
           searchRes.classList.remove("mt-show");
           searchIn.blur();

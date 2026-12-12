@@ -22,9 +22,12 @@ export function generateMetadata(): Metadata {
 export default function JoinPage({
   searchParams
 }: {
-  searchParams: { teacher?: string; teacherId?: string };
+  searchParams: { teacher?: string; teacherId?: string; name?: string; team?: string };
 }) {
   const teacherName = searchParams.teacher?.trim() ?? "";
+  // Prefill from a registry search result ("Is this you?" in the Explorer).
+  const fullName = searchParams.name?.trim().slice(0, 160) ?? "";
+  const academyTeam = searchParams.team?.trim().slice(0, 160) ?? "";
   const teacherId = searchParams.teacherId?.trim() ?? "";
   const locale = getServerLocale();
   const copy =
@@ -92,7 +95,13 @@ export default function JoinPage({
         </ol>
       </section>
 
-      <JoinForm initialTeacherName={teacherName} initialTeacherId={teacherId} locale={locale} />
+      <JoinForm
+        initialTeacherName={teacherName}
+        initialTeacherId={teacherId}
+        initialFullName={fullName}
+        initialAcademyTeam={academyTeam}
+        locale={locale}
+      />
     </main>
   );
 }

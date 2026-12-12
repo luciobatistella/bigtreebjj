@@ -673,6 +673,13 @@ app.get(
     orderBy: [{ status: 'asc' }, { createdAt: 'asc' }]
   });
 
+  // Federation registry rows confidently matched to a tree person (rank + academy, never lineage).
+  const registryRows = await db.registryAthlete.findMany({
+    where: { matchStatus: { in: ['exact', 'probable', 'confirmed'] }, personId: { not: null } },
+    select: { personId: true, source: true, academy: true, sourceUrl: true, rankingCategory: true }
+  });
+  const registryByPerson = new Map(registryRows.map((row: any) => [row.personId, row]));
+
   const personById = new Map(people.map((p: any) => [p.id, p]));
   const primaryTeacherClaim = new Map<string, (typeof claims)[number]>();
   for (const claim of claims as any[]) {
@@ -709,6 +716,7 @@ app.get(
       confidence,
       source,
       evidence: claim?.notes ?? '',
+      registry: publicRegistry(registryByPerson.get(person.id)),
       children: kids.length ? kids : undefined
     };
   }
@@ -724,6 +732,82 @@ app.get(
     .sort((a: any, b: any) => countAll(b) - countAll(a));
 
   res.json(forest);
+  }
+);
+
+function foldForSearch(value: string) {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLocaleLowerCase('und')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+// SQLite cannot fold accents, so registry search runs over an in-memory index of
+// folded names (~14k short strings), refreshed every 10 minutes.
+let registryIndex: { at: number; entries: Array<{ id: string; key: string }> } | null = null;
+async function registrySearchIndex(db: any) {
+  if (registryIndex && Date.now() - registryIndex.at < 10 * 60 * 1000) return registryIndex.entries;
+  const rows = await db.registryAthlete.findMany({
+    where: { matchStatus: { in: ['unmatched', 'rejected'] } },
+    select: { id: true, name: true },
+    orderBy: { name: 'asc' }
+  });
+  registryIndex = {
+    at: Date.now(),
+    entries: rows.map((row: any) => ({ id: row.id, key: foldForSearch(row.name) }))
+  };
+  return registryIndex.entries;
+}
+
+function publicRegistry(row: any) {
+  if (!row) return undefined;
+  return {
+    source: row.source,
+    belt: 'black',
+    academy: row.academy ?? '',
+    url: row.sourceUrl,
+    category: row.rankingCategory ?? ''
+  };
+}
+
+// Registry athletes who are not yet (confidently) in the tree. Lets people find
+// themselves and complete their lineage; never presented as a lineage claim.
+app.get(
+  '/registry/search',
+  protectPublicData,
+  publicReadLimit('registry-search', 120, 10 * 60 * 1000),
+  async (req, res) => {
+  const db = await getDb();
+  if (!db) return res.status(503).json({ error: 'Database is not available' });
+  const query = foldForSearch(String(req.query.q ?? '').slice(0, 80));
+  if (query.length < 3) return res.json([]);
+  const index = await registrySearchIndex(db);
+  const hitIds = index.filter((entry) => entry.key.includes(query)).slice(0, 6).map((entry) => entry.id);
+  const found = await db.registryAthlete.findMany({
+    where: { id: { in: hitIds } },
+    select: { id: true, name: true, academy: true, source: true, sourceUrl: true, rankingCategory: true, networkPersonId: true }
+  });
+  const hits = hitIds.map((id) => found.find((row: any) => row.id === id)).filter(Boolean);
+  const networkIds = [...new Set(hits.map((row: any) => row.networkPersonId).filter(Boolean))];
+  const network = networkIds.length
+    ? await db.person.findMany({ where: { id: { in: networkIds } }, select: { id: true, fullName: true } })
+    : [];
+  const networkName = new Map(network.map((person: any) => [person.id, person.fullName]));
+  return res.json(
+    hits.map((row: any) => ({
+      id: row.id,
+      name: row.name,
+      academy: row.academy ?? '',
+      source: row.source,
+      url: row.sourceUrl,
+      category: row.rankingCategory ?? '',
+      network: row.networkPersonId && networkName.has(row.networkPersonId)
+        ? { id: row.networkPersonId, name: networkName.get(row.networkPersonId) }
+        : null
+    }))
+  );
   }
 );
 

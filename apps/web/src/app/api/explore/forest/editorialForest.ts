@@ -49,7 +49,17 @@ export type EditorialForestNode = {
   evidence?: string;
   relationLabel?: string;
   profileHref?: string;
+  /** Federation registry entry (rank + academy). Never a lineage claim. */
+  registry?: RegistryEntry;
   children?: EditorialForestNode[];
+};
+
+export type RegistryEntry = {
+  source: string;
+  belt: string;
+  academy: string;
+  url: string;
+  category: string;
 };
 
 const biographiesPt = ptData.verbetes as unknown as Record<string, Biography>;

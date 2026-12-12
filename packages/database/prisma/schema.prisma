@@ -352,3 +352,33 @@ model User {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 }
+
+/// Athletes from an official federation registry (e.g. IBJJF black-belt rankings).
+/// A registry row proves rank and academy only — never who awarded the belt.
+/// Raw registry files stay out of git; they are loaded with scripts/import-registry-athletes.mjs.
+model RegistryAthlete {
+  id              String   @id @default(cuid())
+  source          String
+  sourceUrl       String   @unique
+  name            String
+  academy         String?
+  belt            String
+  rankingCategory String?
+  gender          String?
+  ruleset         String?
+  points          Float?
+  /// Tree person this athlete is (exact | probable | possible | confirmed); null when unmatched or rejected.
+  personId        String?
+  /// exact | probable | possible | unmatched | confirmed | rejected
+  matchStatus     String   @default("unmatched")
+  matchScore      Float?
+  matchNote       String?
+  /// Tree person whose name the academy carries (affiliation network, not a lineage claim).
+  networkPersonId String?
+  importedAt      DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([personId])
+  @@index([matchStatus])
+  @@index([networkPersonId])
+}

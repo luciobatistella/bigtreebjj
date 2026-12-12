@@ -1,5 +1,5 @@
 import coreData from "../../../big-tree-bjj/conteudo/nucleo.json";
-import { buildEditorialForest, type EditorialForestNode } from "./editorialForest";
+import { buildEditorialForest, type EditorialForestNode, type RegistryEntry } from "./editorialForest";
 import type { Locale } from "../../../i18n/locale";
 
 type RawForestNode = EditorialForestNode & {
@@ -15,6 +15,7 @@ type GraphNode = {
   url: string;
   bio: string;
   profileHref: string;
+  registry?: RegistryEntry;
   canonical: boolean;
 };
 
@@ -46,6 +47,24 @@ type CanonicalPerson = {
 };
 
 const people = coreData.pessoas as unknown as Record<string, CanonicalPerson>;
+
+// Only an https link to the federation's own site is passed to the browser.
+function safeRegistry(entry: RegistryEntry | undefined): RegistryEntry | undefined {
+  if (!entry?.url) return undefined;
+  try {
+    const url = new URL(entry.url);
+    if (url.protocol !== "https:" || !/(^|\.)ibjjf\.com$/.test(url.hostname)) return undefined;
+  } catch {
+    return undefined;
+  }
+  return {
+    source: String(entry.source ?? ""),
+    belt: String(entry.belt ?? ""),
+    academy: String(entry.academy ?? ""),
+    url: entry.url,
+    category: String(entry.category ?? "")
+  };
+}
 
 function slugify(value: string) {
   return value
@@ -156,6 +175,7 @@ export function buildUnifiedForest(postgresForest: RawForestNode[], locale: Loca
         // editorial original e localizada em toTree().
         bio: canonical ? node.bio ?? "" : "",
         profileHref: node.profileHref ?? "",
+        registry: safeRegistry(node.registry),
         canonical
       });
       return key;
@@ -168,6 +188,7 @@ export function buildUnifiedForest(postgresForest: RawForestNode[], locale: Loca
     }
     current.url ||= safePublicUrl(node.url);
     current.profileHref ||= node.profileHref ?? "";
+    current.registry ??= safeRegistry(node.registry);
     if (canonical) current.bio = mergeText(current.bio, node.bio);
     return key;
   }
@@ -328,6 +349,7 @@ export function buildUnifiedForest(postgresForest: RawForestNode[], locale: Loca
       url: node.url,
       bio: originalBiography(node, incoming),
       profileHref: node.profileHref,
+      registry: node.registry,
       confidence: incoming?.confidence ?? "root",
       source: node.canonical ? "editorial_archive" : incoming?.source ?? "root",
       evidence: incoming?.evidence ?? "",

@@ -53,14 +53,22 @@ const emptyFields = {
 export function JoinForm({
   initialTeacherName,
   initialTeacherId,
+  initialFullName = "",
+  initialAcademyTeam = "",
   locale
 }: {
   initialTeacherName: string;
   initialTeacherId: string;
+  initialFullName?: string;
+  initialAcademyTeam?: string;
   locale: Locale;
 }) {
   const copy = joinCopy[locale];
-  const [fields, setFields] = useState(emptyFields);
+  const [fields, setFields] = useState({
+    ...emptyFields,
+    fullName: initialFullName,
+    academyTeam: initialAcademyTeam
+  });
   const [teacherQuery, setTeacherQuery] = useState(initialTeacherId ? "" : initialTeacherName);
   const [selectedTeachers, setSelectedTeachers] = useState<TeacherSuggestion[]>(
     initialTeacherId && initialTeacherName
